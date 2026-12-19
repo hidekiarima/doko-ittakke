@@ -103,7 +103,7 @@
 <body>
 <div id="app">
   <header>
-    <span class="title">どこ行ったっけ？ <small style="font-weight:400;opacity:.7">v15</small></span>
+    <span class="title">どこ行ったっけ？ <small style="font-weight:400;opacity:.7">v16</small></span>
     <button id="openFolderBtn">フォルダを開く</button>
     <select id="pastFolders" title="過去に開いたフォルダ" style="display:none"></select>
     <label class="fileBtn">ファイルを開く<input type="file" id="fileInput" accept=".kml,.zip" multiple></label>
@@ -164,6 +164,18 @@
     </section>
   </main>
 </div>
+<div id="geoWarn">
+  <div class="box">
+    <h2>停止場所名の外部問い合わせ</h2>
+    <div>停止場所名を取得するため、停止した地点の座標を外部サービス（OpenStreetMap Nominatim）に送信します。<br>
+    自宅など、知られたくない場所の座標も含まれる可能性があります。<br>
+    取得結果はこのブラウザ内にキャッシュされます。</div>
+    <div class="btns">
+      <button id="geoWarnCancel">キャンセル</button>
+      <button id="geoWarnOk" class="primary">有効にする</button>
+    </div>
+  </div>
+</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
   integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -180,17 +192,5 @@ if (typeof L === 'undefined') {
 }
 </script>
 <script src="app.js?v=15"></script>
-<div id="geoWarn">
-  <div class="box">
-    <h2>停止場所名の外部問い合わせ</h2>
-    <div>停止場所名を取得するため、停止した地点の座標を外部サービス（OpenStreetMap Nominatim）に送信します。<br>
-    自宅など、知られたくない場所の座標も含まれる可能性があります。<br>
-    取得結果はこのブラウザ内にキャッシュされます。</div>
-    <div class="btns">
-      <button id="geoWarnCancel">キャンセル</button>
-      <button id="geoWarnOk" class="primary">有効にする</button>
-    </div>
-  </div>
-</div>
 </body>
 </html>
