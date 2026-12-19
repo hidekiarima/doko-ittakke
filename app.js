@@ -151,7 +151,7 @@ function encodeIndex(u, points) {
     latE7[i] = Math.round(p.lat * 1e7);
     lonE7[i] = Math.round(p.lon * 1e7);
   });
-  return { sig: unitSig(u), date: u.date, bbox: C.bboxOf(points), times, latE7, lonE7 };
+  return { sig: unitSig(u), v: 2, date: C.dateFromPoints(points) || u.date, bbox: C.bboxOf(points), times, latE7, lonE7 };
 }
 function decodeIndex(rec) {
   const pts = [];
@@ -174,6 +174,8 @@ async function loadPoints(u, useIndex = true) {
     points = C.parseKML(await readUnitText(u));
     idbPut('index', encodeIndex(u, points), unitSig(u)).catch(() => {});
   }
+  const kmlDate = C.dateFromPoints(points);
+  if (kmlDate) u.date = kmlDate;
   if (pointsCache.size > 60) pointsCache.clear();
   pointsCache.set(u.id, points);
   return points;
@@ -185,17 +187,31 @@ async function indexAll(token) {
   for (const u of units) {
     if (token !== indexToken) return;
     const rec = await idbGet('index', unitSig(u)).catch(() => undefined);
-    if (!rec) {
-      try { await loadPoints(u, false); } catch (e) { /* skip unreadable */ }
+    if (rec && rec.v >= 2 && rec.date) {
+      u.date = rec.date;
+    } else {
+      try {
+        const points = rec ? decodeIndex(rec) : await loadPoints(u, false);
+        const kmlDate = C.dateFromPoints(points);
+        if (kmlDate) u.date = kmlDate;
+        if (rec) idbPut('index', encodeIndex(u, points), unitSig(u)).catch(() => {});
+      } catch (e) { /* skip unreadable */ }
     }
     done++;
     if (done % 10 === 0 || done === units.length) {
-      setStatus(`索引作成中 ${done}/${units.length}`, done / units.length);
+      setStatus(`読み込み中 ${done}/${units.length}`, done / units.length);
+      renderDateList();
     }
-    // yield to keep UI responsive
     if (done % 5 === 0) await new Promise(r => setTimeout(r, 0));
   }
-  if (token === indexToken) setStatus(`索引作成完了（${units.length}件）`);
+  if (token !== indexToken) return;
+  units.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) ||
+    a.kmlName.localeCompare(b.kmlName));
+  renderDateList(true);
+  updateNav();
+  const cur = units.find(u => u.id === currentId);
+  if (cur) $('currentDate').textContent = cur.date || '';
+  setStatus(`読み込み完了（${units.length}件）`);
 }
 
 /* ---------------- folder / file scanning ---------------- */
@@ -285,129 +301,11 @@ async function rememberFolder(handle) {
   try {
     const list = (await idbAll('folders')) || [];
     for (const item of list) {
-      if (item.handle && await item.handle.isSameEntry(handle)) { async function saveSettings(patch) {
-  try {
-    const cur = (await idbGet('settings', 'ui')) || {};
-    await idbPut('settings', { ...cur, ...patch }, 'ui');
-  } catch (e) {}
-}
-map.on('baselayerchange', e => saveSettings({ baseLayer: e.name }));
-document.querySelectorAll('input[name=palette]').forEach(radio => {
-  radio.onchange = () => {
-    palette = PALETTES[radio.value] || PALETTES.red;
-    saveSettings({ palette: radio.value });
-    renderSegments();
-    renderTrack(false);
-  };
-});
-(async () => {
-  try {
-    const saved = await idbGet('settings', 'ui');
-    if (!saved) return;
-    if (saved.palette && PALETTES[saved.palette]) {
-      palette = PALETTES[saved.palette];
-      const radio = document.querySelector(`input[name=palette][value="${saved.palette}"]`);
-      if (radio) radio.checked = true;
-      if (currentPoints.length) { renderSegments(); renderTrack(false); }
-    }
-    if (saved.geocode) {
-      geocodeEnabled = true;
-      $('toggleGeocode').checked = true;
-      if (segments.length) renderSegments();
-    }
-    if (saved.baseLayer && baseLayers[saved.baseLayer]) {
-      for (const layer of Object.values(baseLayers)) {
-        if (map.hasLayer && map.hasLayer(layer) && layer !== baseLayers[saved.baseLayer]) {
-          map.removeLayer(layer);
-        }
-      }
-      if (!map.hasLayer || !map.hasLayer(baseLayers[saved.baseLayer])) {
-        baseLayers[saved.baseLayer].addTo(map);
-      }
-    }
-  } catch (e) {}
-})();
-$('toggleGeocode').onchange = e => {
-  if (e.target.checked) {
-    const ok = confirm(
-      '停止場所名を取得するため、停止した地点の座標を外部サービス' +
-      '（OpenStreetMap Nominatim）に送信します。\n' +
-      '自宅など、知られたくない場所の座標も含まれる可能性があります。\n' +
-      '取得結果はこのブラウザ内にキャッシュされます。\n\n' +
-      '外部への問い合わせを有効にしますか？');
-    if (!ok) { e.target.checked = false; return; }
-  }
-  geocodeEnabled = e.target.checked;
-  saveSettings({ geocode: geocodeEnabled });
-  geoToken++;
-  renderSegments();
-};
-$('toggleArrows').onchange = e => { showArrows = e.target.checked; drawArrows(); };
-$('toggleStayPins').onchange = e => { showStayPins = e.target.checked; renderTrack(false); };
-refreshPastFolders(); return; }
+      if (item.handle && await item.handle.isSameEntry(handle)) { refreshPastFolders(); return; }
     }
     await idbPut('folders', { name: handle.name, handle, lastOpened: Date.now() });
   } catch (e) { /* handle persistence unavailable */ }
-  async function saveSettings(patch) {
-  try {
-    const cur = (await idbGet('settings', 'ui')) || {};
-    await idbPut('settings', { ...cur, ...patch }, 'ui');
-  } catch (e) {}
-}
-map.on('baselayerchange', e => saveSettings({ baseLayer: e.name }));
-document.querySelectorAll('input[name=palette]').forEach(radio => {
-  radio.onchange = () => {
-    palette = PALETTES[radio.value] || PALETTES.red;
-    saveSettings({ palette: radio.value });
-    renderSegments();
-    renderTrack(false);
-  };
-});
-(async () => {
-  try {
-    const saved = await idbGet('settings', 'ui');
-    if (!saved) return;
-    if (saved.palette && PALETTES[saved.palette]) {
-      palette = PALETTES[saved.palette];
-      const radio = document.querySelector(`input[name=palette][value="${saved.palette}"]`);
-      if (radio) radio.checked = true;
-      if (currentPoints.length) { renderSegments(); renderTrack(false); }
-    }
-    if (saved.geocode) {
-      geocodeEnabled = true;
-      $('toggleGeocode').checked = true;
-      if (segments.length) renderSegments();
-    }
-    if (saved.baseLayer && baseLayers[saved.baseLayer]) {
-      for (const layer of Object.values(baseLayers)) {
-        if (map.hasLayer && map.hasLayer(layer) && layer !== baseLayers[saved.baseLayer]) {
-          map.removeLayer(layer);
-        }
-      }
-      if (!map.hasLayer || !map.hasLayer(baseLayers[saved.baseLayer])) {
-        baseLayers[saved.baseLayer].addTo(map);
-      }
-    }
-  } catch (e) {}
-})();
-$('toggleGeocode').onchange = e => {
-  if (e.target.checked) {
-    const ok = confirm(
-      '停止場所名を取得するため、停止した地点の座標を外部サービス' +
-      '（OpenStreetMap Nominatim）に送信します。\n' +
-      '自宅など、知られたくない場所の座標も含まれる可能性があります。\n' +
-      '取得結果はこのブラウザ内にキャッシュされます。\n\n' +
-      '外部への問い合わせを有効にしますか？');
-    if (!ok) { e.target.checked = false; return; }
-  }
-  geocodeEnabled = e.target.checked;
-  saveSettings({ geocode: geocodeEnabled });
-  geoToken++;
-  renderSegments();
-};
-$('toggleArrows').onchange = e => { showArrows = e.target.checked; drawArrows(); };
-$('toggleStayPins').onchange = e => { showStayPins = e.target.checked; renderTrack(false); };
-refreshPastFolders();
+  refreshPastFolders();
 }
 async function refreshPastFolders() {
   const sel = $('pastFolders');
@@ -811,10 +709,11 @@ $('searchBtn').onclick = async () => {
   if (!units.length) { setStatus('先にフォルダを開いてください'); return; }
   const token = ++searchToken;
   indexToken++; // pause background indexing
-  // filename date may hold previous day's data, so include end+1 as candidate
+  // a unit may span midnight, so include neighbouring days as candidates
+  const candStart = start ? C.addDays(start, -1) : null;
   const candEnd = end ? C.addDays(end, 1) : null;
   const candidates = units.filter(u =>
-    !u.date || ((!start || u.date >= start) && (!candEnd || u.date <= candEnd)));
+    !u.date || ((!candStart || u.date >= candStart) && (!candEnd || u.date <= candEnd)));
   const hits = new Map(); // actual date -> unitId
   let done = 0;
   for (const u of candidates) {

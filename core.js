@@ -57,6 +57,11 @@
     const m = String(name).match(/(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/);
     return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
   }
+  // JST date of the first timestamped point, or null
+  function dateFromPoints(points) {
+    const p = points.find(q => q.t != null);
+    return p ? fmtDate(p.t) : null;
+  }
   function addDays(dateStr, days) {
     const [y, mo, d] = dateStr.split('-').map(Number);
     const dt = new Date(Date.UTC(y, mo - 1, d + days));
@@ -305,7 +310,7 @@
 
   const api = {
     haversine, bearing, segmentCircleHit, toXY,
-    fmtDate, fmtTime, fmtDateTime, fmtDuration, dateFromFilename, addDays,
+    fmtDate, fmtTime, fmtDateTime, fmtDuration, dateFromFilename, dateFromPoints, addDays,
     parseKML, segmentTrack, bboxOf, bboxIntersectsCircle, trackHitsCircle,
     listZipEntries, extractZipEntryText, dedupeUnits, _findEOCD: findEOCD,
     _parseCentralDirectory: parseCentralDirectory
