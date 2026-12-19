@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>どこ行ったっけ？ KML軌跡ビューア</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; color:#1f2937; }
+  #app { display:flex; flex-direction:column; height:100dvh; }
+  header { display:flex; align-items:center; gap:8px; padding:6px 10px; background:#111827; color:#f9fafb; flex-wrap:wrap; }
+  header .title { font-weight:700; margin-right:4px; }
+  header button, header select { font-size:13px; padding:5px 10px; border-radius:6px; border:1px solid #4b5563; background:#1f2937; color:#f9fafb; cursor:pointer; }
+  header button:hover:not(:disabled) { background:#374151; }
+  header .fileBtn { font-size:13px; padding:5px 10px; border-radius:6px; border:1px solid #4b5563;
+                    background:#1f2937; color:#f9fafb; cursor:pointer; position:relative; }
+  header .fileBtn:hover { background:#374151; }
+  header .fileBtn input { position:absolute; inset:0; opacity:0; cursor:pointer; }
+  header button:disabled { opacity:.35; cursor:default; }
+  #nav { display:flex; align-items:center; gap:6px; margin-left:auto; }
+  #navDate { min-width:170px; text-align:center; font-variant-numeric:tabular-nums; font-size:14px; }
+  #status { font-size:12px; color:#d1d5db; width:100%; min-height:16px; }
+  #status progress { width:220px; vertical-align:middle; }
+  main { flex:1; display:flex; min-height:0; position:relative; }
+  aside { display:flex; flex-direction:column; background:#f9fafb; border-right:1px solid #e5e7eb; min-height:0; }
+  #datePane { width:168px; flex:none; }
+  #segPane { width:272px; flex:none; }
+  .paneHead { display:flex; align-items:center; gap:6px; padding:7px 9px; border-bottom:1px solid #e5e7eb; font-size:13px; font-weight:700; }
+  .paneHead button { font-size:12px; padding:3px 8px; border:1px solid #d1d5db; background:#fff; border-radius:6px; cursor:pointer; }
+  .paneHead .count { margin-left:auto; font-weight:400; color:#6b7280; font-size:12px; }
+  #dateList { flex:1; overflow-y:auto; position:relative; outline:none; }
+  #dateSpacer { position:relative; width:100%; }
+  .dateRow { position:absolute; left:0; right:0; height:28px; line-height:28px; padding:0 9px; font-size:13px;
+             font-variant-numeric:tabular-nums; cursor:pointer; white-space:nowrap; overflow:hidden; }
+  .dateRow:hover { background:#eef2ff; }
+  .dateRow.selected { background:#2563eb; color:#fff; }
+  .dateRow .src { font-size:10px; opacity:.75; margin-left:5px; }
+  #segList { flex:1; overflow-y:auto; padding:6px; }
+  .seg { padding:7px 9px; border:1px solid #e5e7eb; border-radius:8px; margin-bottom:6px; background:#fff; cursor:pointer; font-size:13px; }
+  .seg:hover { border-color:#93c5fd; }
+  .seg.selected { border-color:#dc2626; background:#fef2f2; }
+  .seg .kind { font-weight:700; }
+  .seg.stay .kind { color:#6d28d9; }
+  .seg.move .kind { color:#b91c1c; }
+  .seg .dur { color:#6b7280; font-size:12px; }
+  .seg .place { color:#374151; font-size:12px; margin-top:2px; word-break:break-all; }
+  #mapWrap { flex:1; position:relative; min-width:0; }
+  #map { position:absolute; inset:0; }
+  #searchPanel { position:absolute; top:10px; right:10px; z-index:1000; background:rgba(255,255,255,.96);
+                 border:1px solid #d1d5db; border-radius:10px; padding:10px; width:248px; font-size:13px;
+                 box-shadow:0 4px 16px rgba(0,0,0,.15); }
+  #searchPanel h2 { font-size:13px; margin:0 0 8px; }
+  #searchPanel label { display:block; margin:6px 0 2px; color:#4b5563; font-size:12px; }
+  #searchPanel input[type=date], #searchPanel input[type=number] { width:100%; padding:5px; border:1px solid #d1d5db; border-radius:6px; }
+  #searchPanel .row { display:flex; gap:6px; margin-top:8px; }
+  #searchPanel button { flex:1; padding:6px 4px; border:1px solid #d1d5db; background:#fff; border-radius:6px; cursor:pointer; font-size:12px; }
+  #searchPanel button.primary { background:#2563eb; color:#fff; border-color:#2563eb; font-weight:700; }
+  #searchPanel button.active { background:#fef3c7; border-color:#f59e0b; font-weight:700; }
+  #searchHint { font-size:11px; color:#6b7280; margin-top:6px; line-height:1.5; }
+  #empty { position:absolute; inset:0; z-index:900; display:flex; align-items:center; justify-content:center;
+           background:rgba(249,250,251,.88); text-align:center; padding:20px; }
+  #empty .box { max-width:520px; line-height:1.8; }
+  #empty.dragover { background:rgba(219,234,254,.92); }
+  .pin { width:22px; height:22px; border-radius:50%; color:#fff; font-size:12px; font-weight:700;
+         display:flex; align-items:center; justify-content:center; border:2px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.4); }
+  .pin.start { background:#059669; } .pin.end { background:#111827; }
+  .pin.stay { background:#f59e0b; width:18px; height:18px; font-size:10px; border-width:1px; }
+  .arrowIcon { color:#b91c1c; opacity:.65; font-size:12px; line-height:1; text-shadow:0 0 3px #fff,0 0 3px #fff; }
+  #displayPanel { position:absolute; left:10px; bottom:24px; z-index:1000; background:rgba(255,255,255,.92);
+                  border:1px solid #d1d5db; border-radius:8px; padding:6px 9px; font-size:12px;
+                  display:flex; flex-direction:column; gap:3px; }
+  .faded-tiles { filter: saturate(.45) contrast(.78) brightness(1.08); }
+  .osm-muted { filter: saturate(.42) contrast(.92) brightness(1.07); }
+  .liberty-muted canvas { filter: saturate(.62) brightness(1.03); }
+  #displayPanel .paletteTitle { font-weight:700; margin-top:4px; }
+  #displayPanel label { cursor:pointer; }
+  .mobileBtns { display:none; }
+  @media (max-width: 820px) {
+    #datePane, #segPane { position:absolute; top:0; bottom:0; z-index:1100; width:min(78vw,300px);
+                          transform:translateX(-105%); transition:transform .2s; box-shadow:4px 0 16px rgba(0,0,0,.2); }
+    #segPane { left:0; }
+    #datePane.open, #segPane.open { transform:none; }
+    .mobileBtns { display:inline-block; }
+    #searchPanel { width:min(72vw,248px); }
+    #navDate { min-width:118px; font-size:12px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="title">どこ行ったっけ？ <small style="font-weight:400;opacity:.7">v8</small></span>
+    <button id="openFolderBtn">フォルダを開く</button>
+    <select id="pastFolders" title="過去に開いたフォルダ" style="display:none"></select>
+    <label class="fileBtn">ファイルを開く<input type="file" id="fileInput" accept=".kml,.zip" multiple></label>
+    <button class="mobileBtns" id="toggleDates">日付</button>
+    <button class="mobileBtns" id="toggleSegs">区間</button>
+    <div id="nav">
+      <button id="prevBtn" title="前の日 (←)" disabled>◀ 前</button>
+      <span id="navDate">—</span>
+      <button id="nextBtn" title="次の日 (→)" disabled>次 ▶</button>
+    </div>
+    <div id="status"></div>
+  </header>
+  <main>
+    <aside id="datePane">
+      <div class="paneHead"><span id="datePaneTitle">日付</span>
+        <button id="sortBtn" title="並べ替え">古い順⇅</button>
+        <span class="count" id="dateCount"></span>
+      </div>
+      <div id="dateList" tabindex="0"><div id="dateSpacer"></div></div>
+    </aside>
+    <aside id="segPane">
+      <div class="paneHead">区間<span class="count" id="segCount"></span></div>
+      <div id="segList"></div>
+    </aside>
+    <section id="mapWrap">
+      <div id="map"></div>
+      <div id="searchPanel">
+        <h2>検索</h2>
+        <label>開始日</label><input type="date" id="searchStart">
+        <label>終了日</label><input type="date" id="searchEnd">
+        <div class="row">
+          <button id="circleModeBtn">範囲指定モード</button>
+          <button id="clearCircleBtn">円を消す</button>
+        </div>
+        <label>半径（m）</label><input type="number" id="radiusInput" min="10" step="10" placeholder="例: 500">
+        <div class="row">
+          <button id="searchBtn" class="primary">検索開始</button>
+          <button id="clearSearchBtn">検索クリア</button>
+        </div>
+        <div id="searchHint">範囲指定モード中に地図上をドラッグすると、押し始めた点が中心、離した点までが半径になります。</div>
+      </div>
+      <div id="displayPanel">
+        <label><input type="checkbox" id="toggleArrows" checked> 進行方向の矢印</label>
+        <label><input type="checkbox" id="toggleStayPins" checked> 停止マーカー</label>
+        <div class="paletteTitle">軌跡の色（移動／停止）</div>
+        <label><input type="radio" name="palette" value="red" checked> 赤／紫</label>
+        <label><input type="radio" name="palette" value="magenta"> マゼンタ／青</label>
+        <label><input type="radio" name="palette" value="black"> 黒／グレー</label>
+        <label><input type="radio" name="palette" value="blue"> 青／オレンジ</label>
+        <label><input type="radio" name="palette" value="green"> 緑／茶</label>
+      </div>
+      <div id="empty"><div class="box">
+        <p><strong>KML／ZIPファイルが入ったフォルダを開いてください。</strong></p>
+        <p>「フォルダを開く」ボタン、またはフォルダ／ファイルのドラッグ＆ドロップで読み込めます。<br>
+        データはこのブラウザ内だけで処理され、外部に送信されません（停止場所名の問い合わせを除く）。</p>
+      </div></div>
+    </section>
+  </main>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
+<script src="core.js?v=7"></script>
+<script>
+window.addEventListener('error', function (e) {
+  var el = document.getElementById('status');
+  if (el) el.textContent = 'エラー: ' + (e.message || 'スクリプトの読み込みに失敗しました');
+});
+if (typeof L === 'undefined') {
+  document.getElementById('status').textContent =
+    '地図ライブラリ（Leaflet）を読み込めませんでした。ネット接続を確認して再読み込みしてください';
+}
+</script>
+<script src="app.js?v=7"></script>
+</body>
+</html>
