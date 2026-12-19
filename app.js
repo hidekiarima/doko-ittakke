@@ -116,7 +116,7 @@ const arrowLayer = L.layerGroup().addTo(map);
 const hoverMarker = L.circleMarker([0, 0], { radius: 6, color: '#dc2626', weight: 2, fillColor: '#fff', fillOpacity: 1 });
 const hoverTip = L.tooltip({ direction: 'top', offset: [0, -8] });
 let searchCircle = null;
-let showArrows = true, showStayPins = true;
+let showArrows = true, showStayPins = true, geocodeEnabled = false;
 const PALETTES = {
   red:     { move: '#d92323', stay: '#7c3aed', selected: '#ff1744', arrow: '#b91c1c' },
   magenta: { move: '#d6006d', stay: '#2563eb', selected: '#ff2e9a', arrow: '#a30054' },
@@ -310,6 +310,11 @@ document.querySelectorAll('input[name=palette]').forEach(radio => {
       if (radio) radio.checked = true;
       if (currentPoints.length) { renderSegments(); renderTrack(false); }
     }
+    if (saved.geocode) {
+      geocodeEnabled = true;
+      $('toggleGeocode').checked = true;
+      if (segments.length) renderSegments();
+    }
     if (saved.baseLayer && baseLayers[saved.baseLayer]) {
       for (const layer of Object.values(baseLayers)) {
         if (map.hasLayer && map.hasLayer(layer) && layer !== baseLayers[saved.baseLayer]) {
@@ -322,6 +327,21 @@ document.querySelectorAll('input[name=palette]').forEach(radio => {
     }
   } catch (e) {}
 })();
+$('toggleGeocode').onchange = e => {
+  if (e.target.checked) {
+    const ok = confirm(
+      '停止場所名を取得するため、停止した地点の座標を外部サービス' +
+      '（OpenStreetMap Nominatim）に送信します。\n' +
+      '自宅など、知られたくない場所の座標も含まれる可能性があります。\n' +
+      '取得結果はこのブラウザ内にキャッシュされます。\n\n' +
+      '外部への問い合わせを有効にしますか？');
+    if (!ok) { e.target.checked = false; return; }
+  }
+  geocodeEnabled = e.target.checked;
+  saveSettings({ geocode: geocodeEnabled });
+  geoToken++;
+  renderSegments();
+};
 $('toggleArrows').onchange = e => { showArrows = e.target.checked; drawArrows(); };
 $('toggleStayPins').onchange = e => { showStayPins = e.target.checked; renderTrack(false); };
 refreshPastFolders(); return; }
@@ -353,6 +373,11 @@ document.querySelectorAll('input[name=palette]').forEach(radio => {
       if (radio) radio.checked = true;
       if (currentPoints.length) { renderSegments(); renderTrack(false); }
     }
+    if (saved.geocode) {
+      geocodeEnabled = true;
+      $('toggleGeocode').checked = true;
+      if (segments.length) renderSegments();
+    }
     if (saved.baseLayer && baseLayers[saved.baseLayer]) {
       for (const layer of Object.values(baseLayers)) {
         if (map.hasLayer && map.hasLayer(layer) && layer !== baseLayers[saved.baseLayer]) {
@@ -365,6 +390,21 @@ document.querySelectorAll('input[name=palette]').forEach(radio => {
     }
   } catch (e) {}
 })();
+$('toggleGeocode').onchange = e => {
+  if (e.target.checked) {
+    const ok = confirm(
+      '停止場所名を取得するため、停止した地点の座標を外部サービス' +
+      '（OpenStreetMap Nominatim）に送信します。\n' +
+      '自宅など、知られたくない場所の座標も含まれる可能性があります。\n' +
+      '取得結果はこのブラウザ内にキャッシュされます。\n\n' +
+      '外部への問い合わせを有効にしますか？');
+    if (!ok) { e.target.checked = false; return; }
+  }
+  geocodeEnabled = e.target.checked;
+  saveSettings({ geocode: geocodeEnabled });
+  geoToken++;
+  renderSegments();
+};
 $('toggleArrows').onchange = e => { showArrows = e.target.checked; drawArrows(); };
 $('toggleStayPins').onchange = e => { showStayPins = e.target.checked; renderTrack(false); };
 refreshPastFolders();
@@ -557,7 +597,13 @@ function renderTrack(fit) {
   drawArrows();
   if (fit) {
     const bb = C.bboxOf(pts);
-    if (bb) map.fitBounds([[bb.minLat, bb.minLon], [bb.maxLat, bb.maxLon]], { padding: [30, 30] });
+    if (bb) {
+      if (bb.maxLat - bb.minLat < 0.001 && bb.maxLon - bb.minLon < 0.001) {
+        map.setView([(bb.minLat + bb.maxLat) / 2, (bb.minLon + bb.maxLon) / 2], 16);
+      } else {
+        map.fitBounds([[bb.minLat, bb.minLon], [bb.maxLat, bb.maxLon]], { padding: [30, 30] });
+      }
+    }
   }
 }
 function drawArrows() {
@@ -627,7 +673,7 @@ function renderSegments() {
       const kind = seg.type === 'stay' ? '停止' : '移動';
       div.innerHTML = `${C.fmtTime(seg.startT)}–${C.fmtTime(seg.endT)} ` +
         `<span class="kind" style="color:${seg.type === 'stay' ? palette.stay : palette.move}">${kind}</span> <span class="dur">（${C.fmtDuration(seg.endT - seg.startT)}）</span>`;
-      if (seg.type === 'stay') {
+      if (seg.type === 'stay' && geocodeEnabled) {
         const place = document.createElement('div');
         place.className = 'place';
         place.textContent = '場所名を取得中…';
@@ -890,6 +936,11 @@ document.querySelectorAll('input[name=palette]').forEach(radio => {
       if (radio) radio.checked = true;
       if (currentPoints.length) { renderSegments(); renderTrack(false); }
     }
+    if (saved.geocode) {
+      geocodeEnabled = true;
+      $('toggleGeocode').checked = true;
+      if (segments.length) renderSegments();
+    }
     if (saved.baseLayer && baseLayers[saved.baseLayer]) {
       for (const layer of Object.values(baseLayers)) {
         if (map.hasLayer && map.hasLayer(layer) && layer !== baseLayers[saved.baseLayer]) {
@@ -902,6 +953,21 @@ document.querySelectorAll('input[name=palette]').forEach(radio => {
     }
   } catch (e) {}
 })();
+$('toggleGeocode').onchange = e => {
+  if (e.target.checked) {
+    const ok = confirm(
+      '停止場所名を取得するため、停止した地点の座標を外部サービス' +
+      '（OpenStreetMap Nominatim）に送信します。\n' +
+      '自宅など、知られたくない場所の座標も含まれる可能性があります。\n' +
+      '取得結果はこのブラウザ内にキャッシュされます。\n\n' +
+      '外部への問い合わせを有効にしますか？');
+    if (!ok) { e.target.checked = false; return; }
+  }
+  geocodeEnabled = e.target.checked;
+  saveSettings({ geocode: geocodeEnabled });
+  geoToken++;
+  renderSegments();
+};
 $('toggleArrows').onchange = e => { showArrows = e.target.checked; drawArrows(); };
 $('toggleStayPins').onchange = e => { showStayPins = e.target.checked; renderTrack(false); };
 refreshPastFolders();

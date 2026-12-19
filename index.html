@@ -38,6 +38,8 @@
   .dateRow:hover { background:#eef2ff; }
   .dateRow.selected { background:#2563eb; color:#fff; }
   .dateRow .src { font-size:10px; opacity:.75; margin-left:5px; }
+  #geoToggle { padding:6px 9px; border-bottom:1px solid #e5e7eb; font-size:12px; background:#fff; }
+  #geoToggle label { cursor:pointer; }
   #segList { flex:1; overflow-y:auto; padding:6px; }
   .seg { padding:7px 9px; border:1px solid #e5e7eb; border-radius:8px; margin-bottom:6px; background:#fff; cursor:pointer; font-size:13px; }
   .seg:hover { border-color:#93c5fd; }
@@ -92,7 +94,7 @@
 <body>
 <div id="app">
   <header>
-    <span class="title">どこ行ったっけ？ <small style="font-weight:400;opacity:.7">v8</small></span>
+    <span class="title">どこ行ったっけ？ <small style="font-weight:400;opacity:.7">v9</small></span>
     <button id="openFolderBtn">フォルダを開く</button>
     <select id="pastFolders" title="過去に開いたフォルダ" style="display:none"></select>
     <label class="fileBtn">ファイルを開く<input type="file" id="fileInput" accept=".kml,.zip" multiple></label>
@@ -115,6 +117,7 @@
     </aside>
     <aside id="segPane">
       <div class="paneHead">区間<span class="count" id="segCount"></span></div>
+      <div id="geoToggle"><label><input type="checkbox" id="toggleGeocode"> 停止場所名を外部に問い合わせる</label></div>
       <div id="segList"></div>
     </aside>
     <section id="mapWrap">
@@ -147,7 +150,7 @@
       <div id="empty"><div class="box">
         <p><strong>KML／ZIPファイルが入ったフォルダを開いてください。</strong></p>
         <p>「フォルダを開く」ボタン、またはフォルダ／ファイルのドラッグ＆ドロップで読み込めます。<br>
-        データはこのブラウザ内だけで処理され、外部に送信されません（停止場所名の問い合わせを除く）。</p>
+        データはこのブラウザ内だけで処理され、外部に送信されません（停止場所名の問い合わせをオンにした場合を除く）。</p>
       </div></div>
     </section>
   </main>
