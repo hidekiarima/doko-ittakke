@@ -598,10 +598,17 @@ function renderTrack(fit) {
   if (fit) {
     const bb = C.bboxOf(pts);
     if (bb) {
-      if (bb.maxLat - bb.minLat < 0.001 && bb.maxLon - bb.minLon < 0.001) {
-        map.setView([(bb.minLat + bb.maxLat) / 2, (bb.minLon + bb.maxLon) / 2], 16, { animate: false });
-      } else {
-        map.fitBounds([[bb.minLat, bb.minLon], [bb.maxLat, bb.maxLon]], { padding: [30, 30], animate: false });
+      const center = [(bb.minLat + bb.maxLat) / 2, (bb.minLon + bb.maxLon) / 2];
+      try {
+        if (bb.maxLat - bb.minLat < 0.001 && bb.maxLon - bb.minLon < 0.001) {
+          // move first, then zoom: a combined jump breaks the MapLibre layer
+          map.setView(center, map.getZoom(), { animate: false });
+          map.setZoom(16, { animate: false });
+        } else {
+          map.fitBounds([[bb.minLat, bb.minLon], [bb.maxLat, bb.maxLon]], { padding: [30, 30], animate: false });
+        }
+      } catch (e) {
+        try { map.setView(center, 14, { animate: false }); } catch (e2) {}
       }
     }
   }
