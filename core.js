@@ -62,6 +62,12 @@
     const p = points.find(q => q.t != null);
     return p ? fmtDate(p.t) : null;
   }
+  // sorted unique JST dates present in the points
+  function datesFromPoints(points) {
+    const set = new Set();
+    for (const q of points) if (q.t != null) set.add(fmtDate(q.t));
+    return [...set].sort();
+  }
   function addDays(dateStr, days) {
     const [y, mo, d] = dateStr.split('-').map(Number);
     const dt = new Date(Date.UTC(y, mo - 1, d + days));
@@ -310,7 +316,7 @@
 
   const api = {
     haversine, bearing, segmentCircleHit, toXY,
-    fmtDate, fmtTime, fmtDateTime, fmtDuration, dateFromFilename, dateFromPoints, addDays,
+    fmtDate, fmtTime, fmtDateTime, fmtDuration, dateFromFilename, dateFromPoints, datesFromPoints, addDays,
     parseKML, segmentTrack, bboxOf, bboxIntersectsCircle, trackHitsCircle,
     listZipEntries, extractZipEntryText, dedupeUnits, _findEOCD: findEOCD,
     _parseCentralDirectory: parseCentralDirectory

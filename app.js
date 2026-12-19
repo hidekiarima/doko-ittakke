@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 /* ---------------- state ---------------- */
 let units = [];            // chronological, deduped
 let currentId = null;
+let currentDate = null;   // selected JST date within the unit
 let currentPoints = [];
 let segments = [];
 let selectedSeg = -1;
@@ -151,7 +152,7 @@ function encodeIndex(u, points) {
     latE7[i] = Math.round(p.lat * 1e7);
     lonE7[i] = Math.round(p.lon * 1e7);
   });
-  return { sig: unitSig(u), v: 2, date: C.dateFromPoints(points) || u.date, bbox: C.bboxOf(points), times, latE7, lonE7 };
+  return { sig: unitSig(u), v: 3, date: C.dateFromPoints(points) || u.date, dates: C.datesFromPoints(points), bbox: C.bboxOf(points), times, latE7, lonE7 };
 }
 function decodeIndex(rec) {
   const pts = [];
@@ -174,8 +175,8 @@ async function loadPoints(u, useIndex = true) {
     points = C.parseKML(await readUnitText(u));
     idbPut('index', encodeIndex(u, points), unitSig(u)).catch(() => {});
   }
-  const kmlDate = C.dateFromPoints(points);
-  if (kmlDate) u.date = kmlDate;
+  const kmlDates = C.datesFromPoints(points);
+  if (kmlDates.length) { u.dates = kmlDates; u.date = kmlDates[0]; }
   if (pointsCache.size > 60) pointsCache.clear();
   pointsCache.set(u.id, points);
   return points;
@@ -187,13 +188,14 @@ async function indexAll(token) {
   for (const u of units) {
     if (token !== indexToken) return;
     const rec = await idbGet('index', unitSig(u)).catch(() => undefined);
-    if (rec && rec.v >= 2 && rec.date) {
-      u.date = rec.date;
+    if (rec && rec.v >= 3 && rec.dates) {
+      u.dates = rec.dates.length ? rec.dates : [rec.date];
+      u.date = u.dates[0];
     } else {
       try {
         const points = rec ? decodeIndex(rec) : await loadPoints(u, false);
-        const kmlDate = C.dateFromPoints(points);
-        if (kmlDate) u.date = kmlDate;
+        const kmlDates = C.datesFromPoints(points);
+        if (kmlDates.length) { u.dates = kmlDates; u.date = kmlDates[0]; }
         if (rec) idbPut('index', encodeIndex(u, points), unitSig(u)).catch(() => {});
       } catch (e) { /* skip unreadable */ }
     }
@@ -209,8 +211,7 @@ async function indexAll(token) {
     a.kmlName.localeCompare(b.kmlName));
   renderDateList(true);
   updateNav();
-  const cur = units.find(u => u.id === currentId);
-  if (cur) $('currentDate').textContent = cur.date || '';
+  if (currentDate) $('navDate').textContent = currentDate;
   setStatus(`読み込み完了（${units.length}件）`);
 }
 
@@ -292,7 +293,8 @@ async function setUnits(found, label) {
   setStatus(`${label || ''} ${units.length}件を読み込みました`);
   // latest date first
   const latest = units[units.length - 1];
-  await selectUnit(latest.id, { fit: true, scroll: true });
+  const latestDates = latest.dates && latest.dates.length ? latest.dates : [latest.date];
+  await selectUnit(latest.id, { fit: true, scroll: true, date: latestDates[latestDates.length - 1] });
   indexAll(++indexToken);
 }
 
@@ -344,12 +346,21 @@ function displayRows() {
     rows = searchRows.map(r => ({ date: r.date, unitId: r.unitId, label: r.date }));
   } else {
     const dateCounts = {};
-    units.forEach(u => { dateCounts[u.date] = (dateCounts[u.date] || 0) + 1; });
-    rows = units.map(u => ({
-      date: u.date, unitId: u.id,
-      label: u.date || u.kmlName,
-      src: dateCounts[u.date] > 1 ? (u.source === 'file' ? '外部' : 'ZIP内') : ''
-    }));
+    units.forEach(u => {
+      (u.dates && u.dates.length ? u.dates : [u.date])
+        .forEach(d => { dateCounts[d] = (dateCounts[d] || 0) + 1; });
+    });
+    rows = [];
+    for (const u of units) {
+      for (const d of (u.dates && u.dates.length ? u.dates : [u.date])) {
+        rows.push({
+          date: d, unitId: u.id,
+          label: d || u.kmlName,
+          src: dateCounts[d] > 1 ? (u.source === 'file' ? '外部' : 'ZIP内') : ''
+        });
+      }
+    }
+    rows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   }
   if (!sortAsc) rows = [...rows].reverse();
   return rows;
@@ -370,7 +381,7 @@ function renderDateList(scrollToSelected = false) {
     for (let i = start; i < end; i++) {
       const r = rows[i];
       const div = document.createElement('div');
-      div.className = 'dateRow' + (r.unitId === currentId ? ' selected' : '');
+      div.className = 'dateRow' + (r.unitId === currentId && r.date === currentDate ? ' selected' : '');
       div.style.top = i * ROW_H + 'px';
       div.textContent = r.label;
       if (r.src) {
@@ -378,13 +389,13 @@ function renderDateList(scrollToSelected = false) {
         s.className = 'src'; s.textContent = r.src;
         div.append(s);
       }
-      div.onclick = () => { selectUnit(r.unitId, { fit: true }); closeMobilePanes(); };
+      div.onclick = () => { selectUnit(r.unitId, { fit: true, date: r.date }); closeMobilePanes(); };
       spacer.append(div);
     }
   };
   list.onscroll = () => requestAnimationFrame(renderWindow);
   if (scrollToSelected) {
-    const idx = rows.findIndex(r => r.unitId === currentId);
+    const idx = rows.findIndex(r => r.unitId === currentId && r.date === currentDate);
     if (idx >= 0) list.scrollTop = Math.max(0, idx * ROW_H - list.clientHeight / 2);
   }
   renderWindow();
@@ -397,29 +408,44 @@ async function selectUnit(id, opts = {}) {
   if (!u) return;
   currentId = id;
   selectedSeg = -1;
+  let allPoints;
   try {
-    currentPoints = await loadPoints(u);
+    allPoints = await loadPoints(u);
   } catch (e) {
     setStatus('読み込みに失敗しました: ' + e.message);
     return;
   }
+  const dates = u.dates && u.dates.length ? u.dates : [u.date];
+  currentDate = opts.date && dates.includes(opts.date) ? opts.date : dates[dates.length - 1];
+  const dayPoints = currentDate
+    ? allPoints.filter(p => p.t != null && C.fmtDate(p.t) === currentDate)
+    : [];
+  currentPoints = dayPoints.length ? dayPoints : allPoints;
   segments = C.segmentTrack(currentPoints);
-  $('navDate').textContent = (u.date || u.kmlName) +
+  $('navDate').textContent = (currentDate || u.kmlName) +
     (currentPoints.length && currentPoints[0].t != null ? '' : '（時刻なし）');
   updateNav();
   renderDateList(opts.scroll);
   renderSegments();
   renderTrack(opts.fit);
 }
+function currentRowIndex(rows) {
+  return rows.findIndex(r => r.unitId === currentId && r.date === currentDate);
+}
 function updateNav() {
-  const idx = units.findIndex(u => u.id === currentId);
-  $('prevBtn').disabled = idx <= 0;
-  $('nextBtn').disabled = idx < 0 || idx >= units.length - 1;
+  const rows = displayRows();
+  const idx = currentRowIndex(rows);
+  // prev/next always move chronologically, regardless of list sort order
+  const chrono = sortAsc ? idx : rows.length - 1 - idx;
+  $('prevBtn').disabled = chrono <= 0;
+  $('nextBtn').disabled = idx < 0 || chrono >= rows.length - 1;
 }
 function stepUnit(dir) {
-  const idx = units.findIndex(u => u.id === currentId);
-  const next = units[idx + dir];
-  if (next) selectUnit(next.id, { fit: true, scroll: true });
+  const rows = displayRows();
+  const idx = currentRowIndex(rows);
+  if (idx < 0) return;
+  const next = rows[idx + (sortAsc ? dir : -dir)];
+  if (next) selectUnit(next.unitId, { fit: true, scroll: true, date: next.date });
 }
 $('prevBtn').onclick = () => stepUnit(-1);
 $('nextBtn').onclick = () => stepUnit(1);
