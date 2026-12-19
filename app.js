@@ -4,13 +4,13 @@ const $ = id => document.getElementById(id);
 
 /* ---------------- state ---------------- */
 let units = [];            // chronological, deduped
-let currentId = null;
-let currentDate = null;   // selected JST date within the unit
+let currentUnitIds = [];
+let currentDate = null;   // selected JST date (may span multiple files)
 let currentPoints = [];
 let segments = [];
 let selectedSeg = -1;
 let sortAsc = true;
-let searchRows = null;     // null = normal list; else [{date, unitId}]
+let searchRows = null;     // null = normal list; else [{date, unitIds}]
 let scanToken = 0;
 let indexToken = 0;
 const pointsCache = new Map();
@@ -343,23 +343,23 @@ const ROW_H = 28;
 function displayRows() {
   let rows;
   if (searchRows) {
-    rows = searchRows.map(r => ({ date: r.date, unitId: r.unitId, label: r.date }));
+    rows = searchRows.map(r => ({ date: r.date, unitIds: r.unitIds, label: r.date }));
   } else {
-    const dateCounts = {};
-    units.forEach(u => {
-      (u.dates && u.dates.length ? u.dates : [u.date])
-        .forEach(d => { dateCounts[d] = (dateCounts[d] || 0) + 1; });
-    });
-    rows = [];
+    const byDate = new Map();
     for (const u of units) {
       for (const d of (u.dates && u.dates.length ? u.dates : [u.date])) {
-        rows.push({
-          date: d, unitId: u.id,
-          label: d || u.kmlName,
-          src: dateCounts[d] > 1 ? (u.source === 'file' ? '外部' : 'ZIP内') : ''
-        });
+        if (!byDate.has(d)) byDate.set(d, []);
+        if (!byDate.get(d).includes(u.id)) byDate.get(d).push(u.id);
       }
     }
+    rows = [...byDate.entries()].map(([d, ids]) => {
+      const first = units.find(u => u.id === ids[0]);
+      return {
+        date: d, unitIds: ids,
+        label: d || (first && first.kmlName) || '',
+        src: ids.length > 1 ? `${ids.length}ファイル` : ''
+      };
+    });
     rows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   }
   if (!sortAsc) rows = [...rows].reverse();
@@ -381,7 +381,7 @@ function renderDateList(scrollToSelected = false) {
     for (let i = start; i < end; i++) {
       const r = rows[i];
       const div = document.createElement('div');
-      div.className = 'dateRow' + (r.unitId === currentId && r.date === currentDate ? ' selected' : '');
+      div.className = 'dateRow' + (r.date === currentDate ? ' selected' : '');
       div.style.top = i * ROW_H + 'px';
       div.textContent = r.label;
       if (r.src) {
@@ -389,13 +389,13 @@ function renderDateList(scrollToSelected = false) {
         s.className = 'src'; s.textContent = r.src;
         div.append(s);
       }
-      div.onclick = () => { selectUnit(r.unitId, { fit: true, date: r.date }); closeMobilePanes(); };
+      div.onclick = () => { selectDate(r.date, r.unitIds, { fit: true }); closeMobilePanes(); };
       spacer.append(div);
     }
   };
   list.onscroll = () => requestAnimationFrame(renderWindow);
   if (scrollToSelected) {
-    const idx = rows.findIndex(r => r.unitId === currentId && r.date === currentDate);
+    const idx = rows.findIndex(r => r.date === currentDate);
     if (idx >= 0) list.scrollTop = Math.max(0, idx * ROW_H - list.clientHeight / 2);
   }
   renderWindow();
@@ -403,34 +403,49 @@ function renderDateList(scrollToSelected = false) {
 $('sortBtn').onclick = () => { sortAsc = !sortAsc; renderDateList(true); };
 
 /* ---------------- selection & rendering ---------------- */
-async function selectUnit(id, opts = {}) {
-  const u = units.find(x => x.id === id);
-  if (!u) return;
-  currentId = id;
+async function selectDate(date, unitIds, opts = {}) {
+  const us = (unitIds || []).map(id => units.find(x => x.id === id)).filter(Boolean);
+  if (!us.length) return;
+  currentUnitIds = us.map(u => u.id);
+  currentDate = date;
   selectedSeg = -1;
-  let allPoints;
+  let merged = [];
   try {
-    allPoints = await loadPoints(u);
+    for (const u of us) {
+      const all = await loadPoints(u);
+      const day = date ? all.filter(p => p.t != null && C.fmtDate(p.t) === date) : [];
+      merged.push(...(day.length ? day : (date ? [] : all)));
+    }
   } catch (e) {
     setStatus('読み込みに失敗しました: ' + e.message);
     return;
   }
-  const dates = u.dates && u.dates.length ? u.dates : [u.date];
-  currentDate = opts.date && dates.includes(opts.date) ? opts.date : dates[dates.length - 1];
-  const dayPoints = currentDate
-    ? allPoints.filter(p => p.t != null && C.fmtDate(p.t) === currentDate)
-    : [];
-  currentPoints = dayPoints.length ? dayPoints : allPoints;
+  if (!merged.length) {
+    // no timestamped points for this date: show everything in the file(s)
+    for (const u of us) merged.push(...await loadPoints(u));
+  }
+  merged.sort((a, b) => (a.t == null ? Infinity : a.t) - (b.t == null ? Infinity : b.t));
+  currentPoints = merged;
   segments = C.segmentTrack(currentPoints);
-  $('navDate').textContent = (currentDate || u.kmlName) +
+  $('navDate').textContent = (currentDate || us[0].kmlName) +
     (currentPoints.length && currentPoints[0].t != null ? '' : '（時刻なし）');
   updateNav();
   renderDateList(opts.scroll);
   renderSegments();
   renderTrack(opts.fit);
 }
+async function selectUnit(id, opts = {}) {
+  const u = units.find(x => x.id === id);
+  if (!u) return;
+  const dates = u.dates && u.dates.length ? u.dates : [u.date];
+  const date = opts.date && dates.includes(opts.date) ? opts.date : dates[dates.length - 1];
+  const ids = units
+    .filter(x => (x.dates && x.dates.length ? x.dates : [x.date]).includes(date))
+    .map(x => x.id);
+  await selectDate(date, ids.length ? ids : [id], opts);
+}
 function currentRowIndex(rows) {
-  return rows.findIndex(r => r.unitId === currentId && r.date === currentDate);
+  return rows.findIndex(r => r.date === currentDate);
 }
 function updateNav() {
   const rows = displayRows();
@@ -445,7 +460,7 @@ function stepUnit(dir) {
   const idx = currentRowIndex(rows);
   if (idx < 0) return;
   const next = rows[idx + (sortAsc ? dir : -dir)];
-  if (next) selectUnit(next.unitId, { fit: true, scroll: true, date: next.date });
+  if (next) selectDate(next.date, next.unitIds, { fit: true, scroll: true });
 }
 $('prevBtn').onclick = () => stepUnit(-1);
 $('nextBtn').onclick = () => stepUnit(1);
@@ -740,7 +755,7 @@ $('searchBtn').onclick = async () => {
   const candEnd = end ? C.addDays(end, 1) : null;
   const candidates = units.filter(u =>
     !u.date || ((!candStart || u.date >= candStart) && (!candEnd || u.date <= candEnd)));
-  const hits = new Map(); // actual date -> unitId
+  const hits = new Map(); // actual date -> [unitId]
   let done = 0;
   for (const u of candidates) {
     if (token !== searchToken) { setStatus('検索を中断しました'); return; }
@@ -763,7 +778,10 @@ $('searchBtn').onclick = async () => {
     if (hit) {
       const firstTimed = considered.find(p => p.t != null);
       const date = firstTimed ? C.fmtDate(firstTimed.t) : u.date;
-      if (date && !hits.has(date)) hits.set(date, u.id);
+      if (date) {
+        if (!hits.has(date)) hits.set(date, []);
+        if (!hits.get(date).includes(u.id)) hits.get(date).push(u.id);
+      }
     }
     done++;
     if (done % 20 === 0 || done === candidates.length) {
@@ -772,7 +790,7 @@ $('searchBtn').onclick = async () => {
     }
   }
   searchRows = [...hits.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([date, unitId]) => ({ date, unitId }));
+    .map(([date, unitIds]) => ({ date, unitIds }));
   renderDateList();
   setStatus(`検索結果：${searchRows.length}日分`);
   closeMobilePanes();
