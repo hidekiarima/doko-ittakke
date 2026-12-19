@@ -61,7 +61,7 @@ function setStatus(msg, progress) {
 }
 
 /* ---------------- map ---------------- */
-const map = L.map('map').setView([35.68, 139.69], 11);
+const map = L.map('map', { maxZoom: 18 }).setView([35.68, 139.69], 11);
 const esriGray = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
   attribution: 'Tiles © Esri — Esri, DeLorme, NAVTEQ', maxZoom: 16
 });
@@ -599,9 +599,9 @@ function renderTrack(fit) {
     const bb = C.bboxOf(pts);
     if (bb) {
       if (bb.maxLat - bb.minLat < 0.001 && bb.maxLon - bb.minLon < 0.001) {
-        map.setView([(bb.minLat + bb.maxLat) / 2, (bb.minLon + bb.maxLon) / 2], 16);
+        map.setView([(bb.minLat + bb.maxLat) / 2, (bb.minLon + bb.maxLon) / 2], 16, { animate: false });
       } else {
-        map.fitBounds([[bb.minLat, bb.minLon], [bb.maxLat, bb.maxLon]], { padding: [30, 30] });
+        map.fitBounds([[bb.minLat, bb.minLon], [bb.maxLat, bb.maxLon]], { padding: [30, 30], animate: false });
       }
     }
   }
