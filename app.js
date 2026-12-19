@@ -904,17 +904,23 @@ document.querySelectorAll('input[name=palette]').forEach(radio => {
   } catch (e) {}
 })();
 $('toggleGeocode').onchange = e => {
-  if (e.target.checked) {
-    const ok = confirm(
-      '停止場所名を取得するため、停止した地点の座標を外部サービス' +
-      '（OpenStreetMap Nominatim）に送信します。\n' +
-      '自宅など、知られたくない場所の座標も含まれる可能性があります。\n' +
-      '取得結果はこのブラウザ内にキャッシュされます。\n\n' +
-      '外部への問い合わせを有効にしますか？');
-    if (!ok) { e.target.checked = false; return; }
+  if (!e.target.checked) {
+    geocodeEnabled = false;
+    saveSettings({ geocode: false });
+    geoToken++;
+    renderSegments();
+    return;
   }
-  geocodeEnabled = e.target.checked;
-  saveSettings({ geocode: geocodeEnabled });
+  // custom modal instead of confirm(): dialogs can be suppressed in some contexts
+  e.target.checked = false;
+  $('geoWarn').style.display = 'flex';
+};
+$('geoWarnCancel').onclick = () => { $('geoWarn').style.display = 'none'; };
+$('geoWarnOk').onclick = () => {
+  $('geoWarn').style.display = 'none';
+  geocodeEnabled = true;
+  $('toggleGeocode').checked = true;
+  saveSettings({ geocode: true });
   geoToken++;
   renderSegments();
 };
