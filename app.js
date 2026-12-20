@@ -741,6 +741,7 @@ map.getContainer().addEventListener('touchend', () => { draggingCircle = false; 
 
 let searchToken = 0;
 $('searchBtn').onclick = async () => {
+  setCircleMode(false);
   const start = $('searchStart').value || null;
   const end = $('searchEnd').value || null;
   const hasCircle = circleCenter && circleRadius > 0;
